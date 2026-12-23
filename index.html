@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>PathGuardQA · 双语证据检索</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#142b30;font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header div{width:min(1180px,94%);margin:auto}header{background:#102f36;color:white}
+header div,.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header div{height:72px}strong{font-size:23px;letter-spacing:-.5px}header span{color:#b6ccc9;font-size:15px}i{display:inline-block;background:#61d9ae;width:11px;height:11px;border-radius:50%;margin-right:10px}
+h1{font-size:27px;letter-spacing:1px;margin:20px 0 14px}h2{font-size:18px;margin:0 0 15px}small,label,.muted{color:#52676c;font-size:14px}
+form,article,details{background:white;border:1px solid #dce4e1;padding:20px 24px;border-radius:14px}
+label{display:flex;flex-direction:column;gap:5px;flex:1}label:first-child{flex:1.4}select,input,button{color:inherit;background:#f9fbfa;border:1px solid #cfdbd8;border-radius:7px;padding:9px 12px;font:16px "Segoe UI","Microsoft YaHei";height:44px}
+input[type=range]{accent-color:#08785f;width:100%;padding:0}button{background:#00674f;color:white;font-weight:bold;cursor:pointer;align-self:flex-end;min-width:150px}button:hover{background:#004c3d}
+#query{width:100%;margin-top:14px;background:white;font:21px 'Nirmala UI',sans-serif;height:51px}
+#translation{font-size:15px;color:#3d5e61;margin:8px 0 0}
+.grid{display:grid;grid-template-columns:1.05fr 1fr;gap:18px;margin:18px 0}
+article{min-width:0}#decision{background:#e1f5ea;color:#005640;padding:13px 17px;border-radius:10px;margin-bottom:20px}
+#decision.warn{background:#fff0db;color:#8c4600}#decision b{font-size:27px}#decision span{font-size:16px}
+.step{display:flex;gap:14px;padding:9px 0;position:relative;align-items:flex-start}
+.step em{width:28px;line-height:28px;border-radius:14px;text-align:center;color:white;background:#196a5d;font:600 14px/28px 'Segoe UI';flex-shrink:0}
+.step div{font:18px/1.5 'Nirmala UI','Segoe UI',sans-serif}.step small{display:block;font-family:'Segoe UI','Microsoft YaHei'}
+.item{display:flex;align-items:center;padding:9px 0;gap:14px;border-top:1px solid #e6eaea}
+.item div{flex:1;font:17px/1.4 'Nirmala UI','Segoe UI',sans-serif}.item small{display:block;font:14px/1.7 'Segoe UI','Microsoft YaHei'}
+.item b{font-size:22px;color:#176656}.item.dim b{color:#768487}.item.dim{color:#59676b}
+summary{cursor:pointer}details{margin-bottom:30px;padding:14px 24px}
+#err{color:#ac3c11}output{color:#096653;font-weight:bold}#cal{cursor:pointer;color:#00674f;text-decoration:underline}
+@media(max-width:840px){.grid{grid-template-columns:1fr}form .row{flex-wrap:wrap}label{min-width:180px}header span{font-size:12px}strong{font-size:19px}article,form{padding:15px}}
+</style></head>
+<body><header><div><strong><i></i>PathGuardQA</strong><span>孟加拉语 × 英语　 /　 合成资料库</span></div></header>
+<main><div class="row"><h1>多跳问答与证据核验</h1><small>测试集 · 240 题　种子 57</small></div>
+<form><div class="row">
+<label>场景与起始中心<select id="cases"></select></label>
+<label>推理方法<select id="mode"></select></label>
+<label><span>质量阈值　<output id="num"></output>　<span id="cal">恢复校准值</span></span><input type="range" id="threshold" min="0" max="1" step="0.0001"></label>
+<button>检索证据　→</button></div>
+<input aria-label="孟加拉语问题" id="query" maxlength="240" required>
+<p id="translation"></p><div id="err" role="alert"></div></form>
+<div class="grid" id="results"><article><div id="decision" class="row" aria-live="polite"></div><h2>检索路径</h2><div id="trace"></div></article>
+<article><div class="row"><h2>终点候选文档</h2><small>按得分降序</small></div><div id="hits"></div></article></div>
+<details><summary id="count"></summary><div id="all"></div></details>
+</main>
+<script>
+const $=s=>document.getElementById(s)
+let initial,seq=0
+function add(el,tag,text,cls=''){
+  const n=document.createElement(tag); n.textContent=text;n.className=cls; el.append(n);return n
+}
+function render(r){
+  $('query').value=r.query
+  $('translation').textContent='查询意图　'+[r.start,...r.links.map(x=>x+'中心'),r.field].join('　→　')
+  const d=$('decision'), reject=r.value===null
+  d.className=reject?'row warn':'row';d.replaceChildren()
+  add(d,'b',reject?'拒答':'答案　'+r.value);add(d,'span',r.reason)
+  const trace=$('trace');trace.replaceChildren()
+  r.path.forEach((n,i)=>{
+    const el=add(trace,'div','','step'), doc=r.docs[n]
+    add(el,'em',i+1)
+    const body=add(el,'div',doc.text)
+    add(body,'small','文档 '+(n+1)+'　·　'+doc.year+' 年　·　'+(doc.text.match(/LC\d+/g).length===2?'中心关系':'转录质量 '+doc.quality.toFixed(3)))
+  })
+  if(reject)add(trace,'p','核验停止　/　'+r.reason,'muted')
+  const hits=$('hits');hits.replaceChildren()
+  for(const h of r.candidates){
+    const doc=r.docs[h.id], row=add(hits,'div','',h.exact&&h.current?'item':'item dim')
+    const desc=add(row,'div',doc.text)
+    add(desc,'small','文档 '+(h.id+1)+' · '+doc.year+' · '+(h.exact?'字段匹配':'其他字段')+' · 质量 '+doc.quality.toFixed(3)+' · 得分 '+h.score.toFixed(3))
+    add(row,'b',h.value)
+  }
+  if(!r.candidates.length)add(hits,'p','未检索到符合当前路径的记录。','muted')
+  $('count').textContent='查看本题的全部 '+r.docs.length+' 条原始记录'
+  $('all').replaceChildren()
+  r.docs.forEach((doc,i)=>add($('all'),'p',(i+1)+'　'+doc.year+'　'+doc.text))
+}
+async function run(reset=false){
+  const order=++seq
+  const req={id:$('cases').selectedIndex,mode:$('mode').value,query:reset?'':$('query').value,threshold:$('threshold').value}
+  const res=await fetch('/solve',{method:'POST',body:JSON.stringify(req)})
+  const r=await res.json()
+  if(order!==seq)return
+  $('results').hidden=!res.ok;$('results').style.display=res.ok?'':'none'
+  document.querySelector('details').hidden=!res.ok;$('err').textContent=r.error||''
+  $('translation').textContent=''
+  if(res.ok)render(r)
+}
+function adjust(){ $('num').value=Number($('threshold').value).toFixed(4) }
+async function init(){
+ const data=await (await fetch('/cases')).json()
+ data.cases.forEach(([type,id],i)=>$('cases').add(new Option(String(i+1).padStart(3,'0')+'　'+type+'　'+id)))
+ data.modes.forEach(m=>$('mode').add(new Option(m)))
+ $('mode').value='完整系统';$('cases').selectedIndex=1
+ initial=data.cut;$('threshold').value=initial;adjust()
+ $('cases').onchange=()=>run(true);$('mode').onchange=()=>run()
+ $('threshold').oninput=()=>{adjust();run()}
+ $('cal').onclick=()=>{$('threshold').value=initial;adjust();run()}
+ document.querySelector('form').onsubmit=e=>{e.preventDefault();run()}
+ $('query').oninput=()=>{++seq;$('results').style.display='none';$('translation').textContent='';document.querySelector('details').hidden=true}
+ await run(true)
+}
+init()
+</script></body></html>
